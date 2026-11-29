@@ -336,12 +336,15 @@ change was held to drawing the same pixels in no more time.
 - **Each buffer has two surfaces** (`gfx_target()`): one clipped as
   `gfx_clip()` says, one whole for copies, so copies and drawing on the same
   buffer never change each other's clip.
-- **The films set their own mode.** They play in TT low (320x480 in 256
-  colours), or its like on a Falcon's VGA, on STDL's front page, which is
-  the size of TT medium's: `tt_film_mode()` sets the mode and
-  `tt_film_end()` puts STDL's back. A film draws only the groups that
-  change, on every other line, where STDL's 256-colour screen would copy
-  each changed row to the line below at every flip.
+- **The films set their own mode.** They play in 256 colours on STDL's
+  front page, which is the size of TT medium's: TT low (320x480), or its
+  like on a Falcon's VGA, a film line on every other line; on a Falcon's
+  RGB monitor or TV, 320x200 with the VIDEL's window opened 40 half-lines
+  at each end to 240, a film line on each (`tt_film_mode()` says which).
+  `tt_film_end()` puts STDL's mode back, and on a Falcon the window's lines
+  as STDL had opened them. A film draws only the groups that change, where
+  STDL's 256-colour screen would copy each changed row to the line below at
+  every flip on a TT.
   - **Films through STDL were weighed and left (November 2026).** STDL can
     switch from its 640x480 screen to its 256-colour one and back
     (`STDL_RESPONSIVE_WIDE` and `STDL_RESPONSIVE_COLOUR` asked for
@@ -352,14 +355,12 @@ change was held to drawing the same pixels in no more time.
     takes most of their time. The films would show doubled lines, not
     every other line. And each switch frees STDL's three 154K pages and
     makes new ones, where the full game has about 250K of ST-RAM spare.
-  - **What would change it.** Films on a Falcon's RGB monitor or a TV,
-    which leave them out now: STDL's 256-colour screen there is 320x240
-    with nothing copied, a film line a row. Try that screen in Hatari
-    first, and time a TT's flip copy and the ST-RAM before deciding. A
-    screen of STDL's that is TT low itself (320x480 on the page, nothing
-    copied, as its 640x480 screen is TT medium) would avoid the copy and
-    the look, but is a new screen for this game's films alone; measure the
-    films on a real TT before building one.
+  - **What would change it.** A screen of STDL's that is TT low itself
+    (320x480 on the page, nothing copied, as its 640x480 screen is TT
+    medium) would avoid the copy and the look, but is a new screen for this
+    game's films alone; measure the films on a real TT before building one.
+    A Falcon's RGB and TV, once the reason, play the films through
+    `tt_film_mode()` now.
 - **The colours change with a flip.** `tt_set_palette()` keeps the colours
   for the next `tt_flip()`, which shows the old page in black for a frame,
   then the new page in its colours, so that neither shows in the other's.

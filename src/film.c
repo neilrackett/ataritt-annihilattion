@@ -31,9 +31,9 @@
 #define RING_SPARE (128 * 1024L)     /* memory left beside the ring */
 #define FILM_LEAD (1024 * 1024L)     /* read before the first frame, as tools/convert.py counts on */
 
-/* Puts a frame's changed groups on the screen, each film line on an even
- * line: the bits run along the rows, a group's 16 bytes after another */
-static void apply(uint8_t* scr, const uint8_t* bits, const uint8_t* data) {
+/* Puts a frame's changed groups on the screen, a film line every step lines:
+ * the bits run along the rows, a group's 16 bytes after another */
+static void apply(uint8_t* scr, const uint8_t* bits, const uint8_t* data, int step) {
     uint32_t* row = (uint32_t*)scr;
     const uint32_t* s = (const uint32_t*)data;
     int i, col = 0;
@@ -51,7 +51,7 @@ static void apply(uint8_t* scr, const uint8_t* bits, const uint8_t* data) {
             }
             if (++col == FILM_GROUPS) {
                 col = 0;
-                row += 2 * LINE_BYTES / 4;
+                row += step * LINE_BYTES / 4;
             }
         }
     }
@@ -110,7 +110,7 @@ int film_play(int n, int (*skip)(int shown)) {
     char name[16];
     uint8_t head[10];
     long room, tt, st;
-    int frames, k = 0;
+    int frames, k = 0, step = 0;
     uint32_t t0;
     sprintf(name, "FILM%d.DAT", n);
     ffh = data_open(name);
@@ -129,7 +129,7 @@ int film_play(int n, int (*skip)(int shown)) {
     ring = room >= RING_MIN ? tt_alloc_any((int32_t)ring_size) : 0;
     whole = tt_alloc_any(FRAME_MAX);
     if (!ring || !whole || Fread((short)ffh, 10, head) != 10 || memcmp(head, "OAF3", 4) ||
-        !tt_film_mode()) {
+        !(step = tt_film_mode())) {
         tt_free(whole);
         tt_free(ring);
         (void)Fclose((short)ffh);
@@ -178,7 +178,7 @@ int film_play(int n, int (*skip)(int shown)) {
             tt_film_palette((const uint16_t*)p);
             p += 512;
         }
-        apply(tt_front, p, p + FILM_LINES * FILM_GROUPS / 8);
+        apply(tt_front, p, p + FILM_LINES * FILM_GROUPS / 8, step);
         film_stats.draw_ms += (long)(HZ200 - t) * 5;
         drop(6 + size);
         snd_update();

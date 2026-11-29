@@ -19,8 +19,9 @@ never on a real one.
 - A Falcon plays no sound at 6258 Hz, which needs nothing of its own: the
   mixer plays 12517 Hz on both machines, and plays each sample of the
   effects made at 6258 Hz twice.
-- The full game plays too. Its films need 320x480 in 256 colours, which a
-  Falcon shows on VGA only: on an RGB monitor or a TV they are left out.
+- The full game plays too. Its films play in 256 colours: on VGA in 320x480
+  on every other line, as on a TT; on an RGB monitor or a TV in 320x240,
+  its 200 lines opened to 240 as the game's screen is to 480, a line each.
 - A stock Falcon has no FPU, without which mintlib's start-up stops the
   program; `src/tt.c` puts its own CPU check in place of mintlib's, asking
   only for a 68030 (the game uses no floating point).

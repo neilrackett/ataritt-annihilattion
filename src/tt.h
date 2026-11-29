@@ -117,13 +117,13 @@ int32_t tt_sound_pos(void);
 /// Stops DMA sound.
 void tt_sound_stop(void);
 
-/// Shows the films' mode: TT low resolution (320x480 in 256 colours, 8
-/// interleaved planes), or the same on a Falcon's VGA monitor, on the
-/// front screen, cleared to black. It is set here, not through STDL, and
-/// put back by tt_film_end().
+/// Shows the films' mode, 256 colours in 8 interleaved planes on the front
+/// screen, cleared to black: TT low resolution (320x480), or the same on a
+/// Falcon's VGA monitor; on a Falcon's RGB monitor or TV, 320x240. It is set
+/// here, not through STDL, and put back by tt_film_end().
 ///
-/// @return 1 when set, 0 when the machine has no such mode (a Falcon's RGB
-/// monitor or TV)
+/// @return the screen's lines for each of a film's: 2 in 320x480, 1 in
+/// 320x240; 0 when the mode cannot be set
 int tt_film_mode(void);
 
 /// Sets the films' 256 colours.

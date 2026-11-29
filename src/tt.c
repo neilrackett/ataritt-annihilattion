@@ -22,6 +22,12 @@
 #define TT_PALETTE ((volatile uint16_t*)0xFFFF8400UL)
 #define TT_MODE_LOW 0x0700
 #define FALCON_PALETTE ((volatile uint32_t*)0xFFFF9800UL)
+/* Where a Falcon's VIDEL begins and ends its vertical blank, and its
+ * picture's first line and the line after its last */
+#define VIDEL_VBB (*(volatile uint16_t*)0xFFFF82A4UL)
+#define VIDEL_VBE (*(volatile uint16_t*)0xFFFF82A6UL)
+#define VIDEL_VDB (*(volatile uint16_t*)0xFFFF82A8UL)
+#define VIDEL_VDE (*(volatile uint16_t*)0xFFFF82AAUL)
 
 /* The megabytes a Falcon must have free in one block at start: the three
  * screens, the data and mission 3, as measured, with room to spare */
@@ -175,26 +181,52 @@ void tt_flip(void) {
 
 /* ------------------------------------------------------------ the films' mode */
 
-static uint16_t film_had_shift; /* a TT's mode and bank before a film */
-static int16_t film_had_mode;   /* a Falcon's */
+static uint16_t film_had_shift;          /* a TT's mode and bank before a film */
+static int16_t film_had_mode;            /* a Falcon's */
+static uint16_t film_had_vdb, film_had_vde; /* and its picture's lines, as STDL opened them */
 
-/* The films play in 320x480 with 256 colours, on STDL's front page, which
- * is the size of TT medium's: the TT's own TT low, or a Falcon's on VGA */
-int tt_film_mode(void) {
-    if (falcon && VgetMonitor() != MON_VGA)
+/* A Falcon's picture on RGB or a TV opened 40 half-lines at each end, as its
+ * overscan modes have it: 320x200 made 240 lines tall. NTSC has too few lines
+ * below the picture, and there it moves up into the lines above instead.
+ * 0 when a mode leaves no room for it. */
+static int open_window(void) {
+    int vdb = (VIDEL_VDB & 0x7FF) - 40, vde = (VIDEL_VDE & 0x7FF) + 40;
+    int vbb = VIDEL_VBB & 0x7FF, vbe = VIDEL_VBE & 0x7FF;
+    if (vde > vbb) {
+        vdb -= vde - vbb;
+        vde = vbb;
+    }
+    if (vdb < vbe)
         return 0;
+    VIDEL_VDB = (uint16_t)vdb;
+    VIDEL_VDE = (uint16_t)vde;
+    return 1;
+}
+
+/* The films play in 256 colours on STDL's front page, which is the size of
+ * TT medium's: in 320x480, the TT's own TT low or a Falcon's on VGA, a film
+ * line on every other line; on a Falcon's RGB or TV in 320x240, its 200 lines
+ * opened to 240, a film line on each */
+int tt_film_mode(void) {
+    int rgb = falcon && VgetMonitor() != MON_VGA;
     memset(tt_front, 0, SCREEN_BYTES);
     STDL_WaitVBL();
     tt_film_palette(0);
-    if (falcon) {
-        film_had_mode = VsetMode(-1);
-        (void)VsetScreen(tt_front, tt_front, 3, VGA | COL40 | BPS8);
-        STDL_WaitVBL();
-    } else {
+    if (!falcon) {
         film_had_shift = TT_SHIFT;
         TT_SHIFT = TT_MODE_LOW;
+        return 2;
     }
-    return 1;
+    film_had_mode = VsetMode(-1);
+    film_had_vdb = VIDEL_VDB;
+    film_had_vde = VIDEL_VDE;
+    (void)VsetScreen(tt_front, tt_front, 3, rgb ? COL40 | BPS8 | (film_had_mode & PAL) : VGA | COL40 | BPS8);
+    STDL_WaitVBL();
+    if (rgb && !open_window()) {
+        tt_film_end();
+        return 0;
+    }
+    return rgb ? 1 : 2;
 }
 
 void tt_film_palette(const uint16_t* pal) {
@@ -214,10 +246,16 @@ void tt_film_end(void) {
     int i;
     STDL_WaitVBL();
     tt_film_palette(0);
-    if (falcon)
+    if (falcon) {
+        /* the mode, then the picture's lines as STDL had opened them on RGB
+         * or a TV, after the blank that takes the mode */
         (void)VsetScreen(tt_front, tt_front, 3, film_had_mode);
-    else
+        STDL_WaitVBL();
+        VIDEL_VDB = film_had_vdb;
+        VIDEL_VDE = film_had_vde;
+    } else {
         TT_SHIFT = film_had_shift;
+    }
     for (i = 0; i < NSCREENS; i++)
         memset(tt_screens[i], 0, SCREEN_BYTES);
     STDL_WaitVBL();

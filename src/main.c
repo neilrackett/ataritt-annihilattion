@@ -532,14 +532,24 @@ static void show_picture(uint8_t* pic, uint8_t* dst) {
     memcpy(dst, pic + 32, SCREEN_BYTES);
 }
 
+/* The pointer: a white row and a black pixel after it, 12 rows down, and a
+ * black row under them, as two lists of runs */
 static void draw_arrow(uint8_t* scr, int x, int y) {
+    gfx_span white[12], black[13];
     int i;
     gfx_clip_full();
     for (i = 0; i < 12; i++) {
-        gfx_fill(scr, x, y + i, x + i / 2 + 1, y + i, C_WHITE);
-        gfx_pixel(scr, x + i / 2 + 2, y + i, C_BLACK);
+        white[i].x = (int16_t)x;
+        white[i].y = black[i].y = (int16_t)(y + i);
+        white[i].len = (int16_t)(i / 2 + 2);
+        black[i].x = (int16_t)(x + i / 2 + 2);
+        black[i].len = 1;
     }
-    gfx_fill(scr, x, y + 12, x + 7, y + 12, C_BLACK);
+    black[12].x = (int16_t)x;
+    black[12].y = (int16_t)(y + 12);
+    black[12].len = 8;
+    gfx_hspans(scr, white, 12, C_WHITE);
+    gfx_hspans(scr, black, 13, C_BLACK);
 }
 
 static void text_centre(uint8_t* scr, int y, const char* s, int colour) {

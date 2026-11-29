@@ -31,8 +31,11 @@ rules and the lessons that the docs don't: read the docs for what things are.
   images in `tmp/` (`tmp/ta-demo`, `tmp/disks`, `tmp/ta-full`, its
   expansions in `tmp/ta-full/cc` and `bt`, `tmp/runs`, `tmp/tos`). Nothing points at other checkouts on Neil's computer.
 - **The TT comes first**, in code and docs. The Falcon is an experiment and a
-  base for later. There is **one binary** for both: `src/tt.c` handles their
-  differences at run time.
+  base for later. There is **one binary** for both: STDL and `src/tt.c`
+  handle their differences at run time.
+- **STDL runs the machine** (`extern/stdl`, a submodule): the screen, the
+  pages, the keyboard and mouse, sound, and the drawing but the units'
+  sprites. Change STDL itself in the submodule, by its own `AGENTS.md`.
 - **Headers**: code, scripts and workflows start with
   `Copyright (C) 2026 Neil Rackett` and
   `SPDX-License-Identifier: GPL-3.0-or-later`. Markdown files have no header.
@@ -55,13 +58,16 @@ STCMD_NO_TTY=1 stcmd make        # compile dist/ANNIHILA.TOS only (agents, CI)
 ```
 
 gcc 13 `m68k-atari-mintelf` with mintlib, through `stcmd`
-([atarist-toolkit-docker](https://github.com/neilrackett/atarist-toolkit-docker)).
-Keep the build free of warnings. The converter needs `python3` with numpy and
-Pillow, and ffmpeg for the full game's films (they are left out without it).
-`build.sh` converts again whenever a `tools/*.py` is newer than
-`GAME.DAT`; the demo takes about a minute, the full game about half an hour.
-`OA_ONLY=ac05,cc12` converts only those missions and their worlds, to try
-things out quickly (into another folder: the result is incomplete).
+([atarist-toolkit-docker](https://github.com/neilrackett/atarist-toolkit-docker)),
+and STDL built by the same compiler (`extern/stdl`: `git submodule update
+--init --recursive`, which `build.sh` does when it is missing; `make` builds
+its `libstdl-elf.a`). Keep the build free of warnings, STDL's included. The
+converter needs `python3` with numpy and Pillow, and ffmpeg for the full
+game's films (they are left out without it). `build.sh` converts again
+whenever a `tools/*.py` is newer than `GAME.DAT`; the demo takes about a
+minute, the full game about half an hour. `OA_ONLY=ac05,cc12` converts only
+those missions and their worlds, to try things out quickly (into another
+folder: the result is incomplete).
 
 ## Test
 
@@ -153,12 +159,12 @@ stage's share; `fps1`, `fps3`, `scroll` and `battle` are the ones to watch.
   it saved, as it read 16 KB of TT-RAM every time.
 - **Copy loops.** GCC turns simple copy loops into `memcpy` calls, which cost
   more than they save on short runs. Inlined into a big function, its loops
-  spill pointers to the stack. `copy_run()` is a small assembly loop (two
-  `move.l` and a `dbra`) for that reason. The mixer's inner loops
-  (`put_samples()` and those after it) are assembly too: GCC's took more
-  than twice the instructions, and the mixer twice the time. Look at the
-  object code (`m68k-atari-mintelf-objdump -d build/game.o`) before
-  trusting a loop.
+  spill pointers to the stack. So the copies between buffers go to STDL as
+  lists (the STDL lessons below), and the mixer's inner loops
+  (`put_samples()` and those after it) are assembly: GCC's took more than
+  twice the instructions, and the mixer twice the time. Look at the object
+  code (`m68k-atari-mintelf-objdump -d build/game.o`) before trusting a
+  loop.
 - **DMA sound reads only ST-RAM.** The narration and the music are too long
   to keep there at 12517 Hz, so `snd_stream_file()` reads them from the disk
   as they play into a 64 KB ring in any RAM, and the mixer takes them from
@@ -258,8 +264,15 @@ stage's share; `fps1`, `fps3`, `scroll` and `battle` are the ones to watch.
   overdraw it (`FILM_FRAME_BYTES`, `FILM_BANK`). The player reads
   `FILM_LEAD`, 1 MB, before the first frame: keep it in step with
   `tools/convert.py`. Leaving out groups instead of frames tore the picture.
-- **Sound is mixed**, not played: DMA sound loops a short ring that
-  `snd_update()` fills a little ahead of it, every frame, menus included.
+- **Sound is mixed**, not played: DMA sound loops a short ring
+  (`STDL_PlaySampleLoop`) that `snd_update()` fills a little ahead of where
+  it plays (`STDL_SamplePosition`), every frame, menus included. STDL's
+  ring device (`STDL_OpenAudio`) refills whole halves of its ring, which
+  would hold an effect back up to 164 ms. The mixer plays each sample of
+  a 6258 Hz effect twice on either machine, so a Falcon, which has no
+  6258 Hz, loads no doubled copy of `SOUNDS.DAT`. That stays in ST-RAM,
+  though only the mixer reads it: TT-RAM is the units' sprites', which are
+  read far more.
   It silences what has played, so a short wait without it (a disk read) is
   quiet; a longer one (a loading screen) calls `snd_silence()` first, or
   the last frame's sound comes round again with the ring.
@@ -270,11 +283,88 @@ stage's share; `fps1`, `fps3`, `scroll` and `battle` are the ones to watch.
   `tt_alloc_st()` and `tt_alloc_any()` give blocks on 16-byte boundaries:
   drawing and the simulation each took 4 to 7% less. Putting `units[]` on
   a boundary as well made no difference.
-- **Back to user mode with `SuperToUser()`, not `Super()`.** `tt_init()`
-  calls `Super(0L)` and `tt_exit()` returns at another stack depth. TOS's
-  and EmuTOS's `Super(ssp)` puts the user stack back where `Super(0L)` left
-  it, so the return address was lost: EmuTOS's Falcon panicked on every
-  quit. mintlib's `SuperToUser()` keeps the stack pointer across the trap.
+- **Supervisor mode is STDL's.** `STDL_Init()` enters it and `STDL_Quit()`
+  leaves it at whatever stack depth it is called from, so the game calls no
+  `Super()` of its own (one would drop to user mode, and the low memory it
+  reads would bus-error). Leaving it with `Super(ssp)` at another depth than
+  the `Super(0L)` once lost the return address: EmuTOS's Falcon panicked on
+  every quit.
+
+## STDL: lessons
+
+The game ran without a library before STDL took the machine over, and the
+change was held to drawing the same pixels in no more time.
+
+- **Check drawing with scripts that run `fast` from their start**, such as
+  `battle` with `fast` after its `mission` line: the units and the
+  screenshots must not change. A script that plays in real time first
+  differs by a tick wherever a frame's length does, and STDL's
+  triple-buffered flip waits for the display when a frame is quicker than
+  it.
+- **On a 68030 a call costs its set-up, not its pixels.** Each library call
+  refills a 256-byte instruction cache, so STDL's general paths paid 1,500
+  to 3,000 cycles for a 16-row copy or a 1-pixel fill, and one call a copy
+  made the drawing 45% slower than the engine's own loops had been.
+  Batching fixed it: the restore, the view and the interface copies go to
+  `STDL_BlitRects` as lists (`gfx_batch()`, `gfx_batch_add()`), the
+  selection brackets, the rectangles and the menus' pointer to span lists,
+  thin fills to `STDL_HLine` and `STDL_VLine`, fills up to four rows to
+  `STDL_HSpans`, and the minimap's dots to `STDL_PointsC`; every piece's
+  terrain is one list a tile surface. `gfx_batch_add()` makes a copy that
+  carries on down from one it holds that one taller, so a list has a copy
+  for each run of cells, not each run a row, and its copies are not made
+  in order: no copy in a batch may read what another writes. Profile with
+  the functions compared `noinline`.
+- **The same pixels, not just the same scene.** STDL's own line takes the
+  diagonal step on a tie, so `gfx_line` walks the engine's Bresenham and
+  draws its points with `STDL_Points`. The terrain is `STDL_BlitRects` lists
+  from surfaces over the mission's tiles, 128 tiles a surface, as STDL takes
+  surfaces of at most 4096 rows (a taller one is refused, and drew nothing).
+- **Tints, and what stays the engine's own.** A tinted or half-built unit's
+  sprite is made an `STDL_Sprite` the first time (a cache of 16, by the
+  sprite's address) and drawn by `STDL_BlitSpriteShape` through a
+  transparent checker (`0xA5A5`), the nanolathe frame split from the sprite
+  by the clip. The sprites' cache (`sprites.c`) frees and reuses memory, so
+  it calls `gfx_forget_sprites()` whenever it does: another sprite at the
+  same address would be tinted in the shape of the one before. The units' sprites
+  themselves stay the engine's own routine: STDL's unshifted sprites take
+  the 68000's shift chain. So does the text, which writes a glyph's letter
+  and outline in one go: through `STDL_FontEx`, two `STDL_DrawChar` calls a
+  glyph, a line of the interface's text took twice as long. A glyph in one
+  pass in STDL's own C was slower still: `STDL_DrawChar`'s assembly writes
+  two planes at a time.
+- **Each buffer has two surfaces** (`gfx_target()`): one clipped as
+  `gfx_clip()` says, one whole for copies, so copies and drawing on the same
+  buffer never change each other's clip.
+- **The films set their own mode.** They play in TT low (320x480 in 256
+  colours), or its like on a Falcon's VGA, on STDL's front page, which is
+  the size of TT medium's: `tt_film_mode()` sets the mode and
+  `tt_film_end()` puts STDL's back. A film draws only the groups that
+  change, on every other line, where STDL's 256-colour screen would copy
+  each changed row to the line below at every flip.
+  - **Films through STDL were weighed and left (November 2026).** STDL can
+    switch from its 640x480 screen to its 256-colour one and back
+    (`STDL_RESPONSIVE_WIDE` and `STDL_RESPONSIVE_COLOUR` asked for
+    together, the mode set again), but on a TT that screen is 320x240
+    with each row doubled, and its flip copies the changed rows to the
+    line below. A film changes most of the picture every frame, so that
+    is nearly the whole 77K a frame, on frames whose reading already
+    takes most of their time. The films would show doubled lines, not
+    every other line. And each switch frees STDL's three 154K pages and
+    makes new ones, where the full game has about 250K of ST-RAM spare.
+  - **What would change it.** Films on a Falcon's RGB monitor or a TV,
+    which leave them out now: STDL's 256-colour screen there is 320x240
+    with nothing copied, a film line a row. Try that screen in Hatari
+    first, and time a TT's flip copy and the ST-RAM before deciding. A
+    screen of STDL's that is TT low itself (320x480 on the page, nothing
+    copied, as its 640x480 screen is TT medium) would avoid the copy and
+    the look, but is a new screen for this game's films alone; measure the
+    films on a real TT before building one.
+- **The colours change with a flip.** `tt_set_palette()` keeps the colours
+  for the next `tt_flip()`, which shows the old page in black for a frame,
+  then the new page in its colours, so that neither shows in the other's.
+- **STDL is built by gcc 13 too** (`libstdl-elf.a`), for the 68030, as the
+  game is.
 
 ## The converter: rules
 

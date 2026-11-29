@@ -107,9 +107,8 @@ int data_read_way(long ms[2]) {
     return straight;
 }
 
-/* Reads a whole file into memory from tt_alloc_any (or ST-RAM); with twice,
- * into the top half of a block twice its length, for double_samples() */
-static uint8_t* load_file(const char* name, int32_t* len, int st, int twice) {
+/* Reads a whole file into memory from tt_alloc_any (or ST-RAM) */
+static uint8_t* load_file(const char* name, int32_t* len, int st) {
     long fh, size, room;
     uint8_t* buf;
     fh = data_open(name);
@@ -119,14 +118,14 @@ static uint8_t* load_file(const char* name, int32_t* len, int st, int twice) {
     }
     size = Fseek(0, (short)fh, 2);
     (void)Fseek(0, (short)fh, 0);
-    room = twice ? size * 2 + 4 : size + 4;
+    room = size + 4;
     buf = st ? tt_alloc_st(room) : tt_alloc_any(room);
     if (!buf) {
         (void)Fclose((short)fh);
         sprintf(err, "needs more free RAM to load %s", name);
         return 0;
     }
-    if (data_read(fh, size, twice ? buf + size : buf) != size) {
+    if (data_read(fh, size, buf) != size) {
         (void)Fclose((short)fh);
         tt_free(buf);
         sprintf(err, "can't read %s", name);
@@ -154,7 +153,7 @@ int load_game(void) {
     const uint8_t* p;
     int i;
     strcpy(dir, "DATA\\");
-    f = load_file("GAME.DAT", 0, 0, 0);
+    f = load_file("GAME.DAT", 0, 0);
     if (!f)
         return 0;
     if (memcmp(f, "OAG3", 4))
@@ -191,7 +190,7 @@ int find_mission(const char* file) {
 }
 
 int load_units(void) {
-    uint8_t* f = load_file("UNITS.DAT", 0, 0, 0);
+    uint8_t* f = load_file("UNITS.DAT", 0, 0);
     const uint8_t* p;
     if (!f)
         return 0;
@@ -213,7 +212,7 @@ int load_units(void) {
 }
 
 int load_common(void) {
-    uint8_t* f = load_file("COMMON.DAT", 0, 0, 0);
+    uint8_t* f = load_file("COMMON.DAT", 0, 0);
     const uint8_t* bank;
     if (!f)
         return 0;
@@ -240,7 +239,7 @@ int load_world(int n) {
         world.num = 0;
     }
     sprintf(name, "WORLD%d.DAT", n);
-    f = load_file(name, 0, 0, 0);
+    f = load_file(name, 0, 0);
     if (!f)
         return 0;
     world.block = f;
@@ -315,66 +314,28 @@ int load_panel(int n, int side, uint8_t* screen) {
     return 1;
 }
 
-/* 6258 Hz samples as 12517 Hz ones, each twice, for a machine with no 6258
- * Hz (a Falcon): n samples from s written as 2n from d on, an even address.
- * d may lie below s in one block: each write stays below what is still to
- * be read as long as s - d is at least n. */
-static void double_samples(int8_t* d, const int8_t* s, int32_t n) {
-    uint16_t* w = (uint16_t*)d;
-    while (n-- > 0) {
-        uint8_t v = (uint8_t)*s++;
-        *w++ = (uint16_t)(v << 8 | v);
-    }
-}
-
-/* Every sound at 12517 Hz: SOUNDS.DAT sits in the top half of the block f,
- * and its samples go from f's start on, the 6258 Hz ones doubled, the rest
- * as they are; then the block is cut to them */
-static void sounds_at_12517(int8_t* f) {
-    int32_t at = 0;
-    int i;
-    for (i = 0; i < sounds.n; i++) {
-        const int8_t* s = sounds.data + sounds.ofs[i];
-        int32_t n = sounds.len[i];
-        if (sounds.rate[i]) {
-            memmove(f + at, s, n);
-        } else {
-            double_samples(f + at, s, n);
-            n *= 2;
-        }
-        sounds.ofs[i] = at;
-        sounds.len[i] = n;
-        sounds.rate[i] = 1;
-        at += n;
-    }
-    sounds.data = f;
-    (void)Mshrink(f, at);
-}
-
+/* SOUNDS.DAT in ST-RAM, though only the mixer reads it: TT-RAM is the units'
+ * sprites', which are read far more. Its 6258 Hz sounds stay so on any
+ * machine, a Falcon too: the mixer plays each sample twice. */
 int load_sounds(void) {
-    int32_t size;
-    int twice = !tt_plays_6258;
-    uint8_t* f = load_file("SOUNDS.DAT", &size, 1, twice);
-    const uint8_t *head, *p;
+    uint8_t* f = load_file("SOUNDS.DAT", 0, 1);
+    const uint8_t* p;
     int i;
     if (!f)
         return 0;
-    head = twice ? f + size : f;
-    if (memcmp(head, "OAS2", 4))
+    if (memcmp(f, "OAS2", 4))
         return wrong_version("SOUNDS.DAT");
-    sounds.n = rd16(head + 4);
+    sounds.n = rd16(f + 4);
     sounds.ofs = tt_alloc_any(sounds.n * 4L);
     sounds.len = tt_alloc_any(sounds.n * 4L);
     sounds.rate = tt_alloc_any(sounds.n + 2L);
-    p = head + 6;
+    p = f + 6;
     for (i = 0; i < sounds.n; i++, p += 12) {
         sounds.ofs[i] = rd32(p);
         sounds.len[i] = rd32(p + 4);
         sounds.rate[i] = (uint8_t)rd16(p + 8);
     }
     sounds.data = (int8_t*)p;
-    if (twice)
-        sounds_at_12517((int8_t*)f);
     return 1;
 }
 
@@ -399,7 +360,7 @@ int load_mission(int n) {
     uint32_t nops;
     free_mission();
     sprintf(name, "%s.DAT", missions[n].file);
-    f = load_file(name, 0, 0, 0);
+    f = load_file(name, 0, 0);
     if (!f)
         return 0;
     mission.block = f;
@@ -472,7 +433,7 @@ int load_mission(int n) {
 }
 
 uint8_t* load_picture(const char* name, uint16_t* pal) {
-    uint8_t* f = load_file(name, 0, 0, 0);
+    uint8_t* f = load_file(name, 0, 0);
     int i;
     if (!f)
         return 0;
@@ -483,7 +444,7 @@ uint8_t* load_picture(const char* name, uint16_t* pal) {
 
 char* load_text(const char* name) {
     int32_t len;
-    char* t = (char*)load_file(name, &len, 0, 0);
+    char* t = (char*)load_file(name, &len, 0);
     if (t)
         t[len] = 0;
     return t;

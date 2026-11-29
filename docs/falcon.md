@@ -10,15 +10,15 @@ never on a real one.
   Falcon's one kind, as it has no TT-RAM.
 - On VGA that is the Falcon's own mode. On an RGB monitor or a TV it is
   640x400 interlaced made 480 lines tall, with 40 more lines at each end as
-  the Falcon's overscan modes have, and the same 640 pixels a line. PAL or
-  NTSC is the desktop's. NTSC has too few lines below the picture for 40
-  more, so there the picture moves up 3 lines, and a TV may crop its top
+  the Falcon's overscan modes have, and the same 640 pixels a line: STDL's
+  wide screen (`STDL_RESPONSIVE_WIDE`). PAL or NTSC is the desktop's. In
+  NTSC the picture moves up into the lines above, and a TV may crop its top
   and bottom rows. Interlaced, each line shows 25 times a second in PAL, so
   text and thin lines flicker on a CRT: a flicker fixer or an upscaler
   takes that away.
-- A Falcon plays no sound at 6258 Hz, so the sound effects made at that
-  rate are doubled to 12517 Hz as they load: about 420 KB more for the
-  demo.
+- A Falcon plays no sound at 6258 Hz, which needs nothing of its own: the
+  mixer plays 12517 Hz on both machines, and plays each sample of the
+  effects made at 6258 Hz twice.
 - The full game plays too. Its films need 320x480 in 256 colours, which a
   Falcon shows on VGA only: on an RGB monitor or a TV they are left out.
 - A stock Falcon has no FPU, without which mintlib's start-up stops the
@@ -27,9 +27,10 @@ never on a real one.
 - In Hatari's Falcon it draws 20 to 27 ms a frame with the view still and
   60 ms while it scrolls every frame, 2 to 3 times as long as in Hatari's TT.
 
-The Falcon's mode, colours, caches and sound routing are set and put back in
-one part of `src/tt.c`; the rest of the game only knows that it plays no
-6258 Hz sound.
+STDL sets the Falcon's mode and colours and routes its sound, and puts them
+back; `src/tt.c` switches its caches on without burst fill, and sets the
+films' mode itself and puts STDL's back after. The rest of the game does
+not know which machine it is on.
 
 `MACHINE=falcon make play` and `MACHINE=falcon make test` run it in a 14 MB
 Falcon on VGA in Hatari, with EmuTOS (`tmp/tos/EmuTOS 1.4 - UK - 512K.img`),

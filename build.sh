@@ -15,8 +15,9 @@
 #      Its size and SHA-256 are checked first; nothing in it runs.
 #   2. Converts the demo's data for the TT (tools/convert.py), if the
 #      converter or the data is newer than the output.
-#   3. Compiles ANNIHILA.TOS with the gcc 13 mintelf cross compiler through stcmd
-#      (atarist-toolkit-docker); set CROSS=direct to call
+#   3. Compiles ANNIHILA.TOS, and STDL (extern/stdl, a submodule, fetched
+#      first if this clone lacks it), with the gcc 13 mintelf cross compiler
+#      through stcmd (atarist-toolkit-docker); set CROSS=direct to call
 #      m68k-atari-mintelf-gcc from the PATH instead.
 #
 # With --full, it plays the full game from its two CDs, into dist/full,
@@ -107,6 +108,9 @@ if [ ! -f "$OUT/DATA/GAME.DAT" ] || [ -n "$(find "$HERE/tools" -name '*.py' -new
 fi
 
 cd "$HERE"
+if [ ! -f extern/stdl/include/stdl/stdl.h ] || [ ! -f extern/stdl/lib/xpad/src/xpad.c ]; then
+  git submodule update --init --recursive
+fi
 if [ "${CROSS:-stcmd}" = direct ]; then
   make
 else

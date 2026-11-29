@@ -72,7 +72,7 @@ int snd_init(void) {
     last_play = 0;
     last_ahead = 0;
     last_hz = HZ200;
-    tt_sound_loop(ring, RING, 1);
+    tt_sound_loop(ring, RING, 12517);
     return 1;
 }
 
@@ -305,9 +305,7 @@ void snd_update(void) {
         snd_stop();
     }
     stream_read();
-    play = (int32_t)(tt_sound_pos() - ring);
-    if (play < 0 || play >= RING)
-        play = 0;
+    play = tt_sound_pos();
     elapsed = (play - last_play) & (RING - 1);
     ahead = (fill - play) & (RING - 1);
     /* what the DMA played since is silenced, so that a wait without an

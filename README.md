@@ -51,7 +51,8 @@ Or build it all on a Mac or Linux:
 1. Download **Total Annihilation.exe**, the demo's installer, from the
    [Internet Archive](https://archive.org/details/TotalAnnihilation_201405)
    and put it in `tmp/ta-demo/`
-1. Run `./build.sh` (see [Building](docs/building.md))
+1. Run `./build.sh` (see [Building](docs/building.md)), which also fetches
+   [STDL](https://github.com/neilrackett/atarist-stdl), a submodule
 1. Copy `ANNIHILA.TOS` and the `DATA` folder in `dist` to a folder on
    your TT's hard disk and run `ANNIHILA.TOS`
 
@@ -110,6 +111,7 @@ See [Playing](docs/playing.md) for the rest.
 - Created by [Neil Rackett](https://neilrackett.com/atarist)
 - Inspired by [Open Annihilation](https://github.com/open-annihilation/open-annihilation)
   by Steve Gray and its [contributors](https://github.com/open-annihilation/open-annihilation/blob/main/CONTRIBUTORS.md)
+- Runs on [STDL](https://github.com/neilrackett/atarist-stdl), the planar library for the Atari ST family
 - [Total Annihilation](https://en.wikipedia.org/wiki/Total_Annihilation) (1997)
   by Cavedog Entertainment, whose free demo and full game it plays
 

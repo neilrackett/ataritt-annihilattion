@@ -49,8 +49,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Check out the code
+      - name: Check out the code, and STDL (extern/stdl) with its own submodule
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Build ANNIHILA.TOS
         # The Makefile's default target: dist/ANNIHILA.TOS, its objects in

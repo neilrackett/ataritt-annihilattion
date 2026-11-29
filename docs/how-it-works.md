@@ -71,8 +71,8 @@ stretches. Without ffmpeg the films are left out.
 
 | Path | What it holds |
 | --- | --- |
-| `src/tt.c`, `src/tt.h` | the machine: video, the triple-buffered screens, the films' mode, the IKBD mouse, keys, DMA sound, memory, and the Falcon's differences |
-| `src/gfx.c`, `src/gfx.h` | drawing on 4-plane screens: terrain tiles, masked sprites, the nanolathe frame, lines, text |
+| `src/tt.c`, `src/tt.h` | the machine through STDL (`extern/stdl`): its 640x480 screen and three pages, the keyboard and mouse as its events, DMA sound looping the mixer's ring, memory and the CPU check; and the films' mode, which it sets itself |
+| `src/gfx.c`, `src/gfx.h` | drawing through STDL's surfaces over each buffer: fills, lines, copies, the terrain, tints and the nanolathe frame; and the units' masked sprites and the text with the engine's own routines |
 | `src/data.c`, `src/data.h` | loading the converted data; its layouts match `tools/convert.py` |
 | `src/sprites.c`, `src/sprites.h` | the units' sprites and build pictures, read from the world's file as they are needed |
 | `src/sim.c`, `src/sim.h` | the battle: units, orders, paths, weapons, building, capture, metal and energy, scripts, the computer player, objectives |
@@ -122,7 +122,8 @@ that builds from idle factories, attacks in waves and fires its missiles,
 and in a skirmish builds its base from its Commander up.
 
 Sound goes through a mixer: DMA sound plays a short ring in ST-RAM over and
-over, and each frame the mixer fills the part it has played with four
+over (STDL loops it, and says where it plays), and each frame the mixer
+fills the part it has played with four
 channels of effects and a stream, the narration or music, read from the
 disk in 8 KB pieces as it plays.
 

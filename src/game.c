@@ -1218,22 +1218,10 @@ static void fog_rows(const Piece* p, int gy, int ya, int yb, int gx0, int gx1) {
     }
 }
 
-/* Draws one piece's part of the background: battlefield x0..x1 (on group
- * edges), y0..y1, all inside the piece */
+/* Draws one piece's part of the background over its terrain: battlefield
+ * x0..x1 (on group edges), y0..y1, all inside the piece */
 static void bg_render_piece(const Piece* p, int x0, int y0, int x1, int y1) {
     int i, lo, hi, zlo, zhi;
-    gfx_terrain(
-        bg + (y0 + p->dy) * RING_STRIDE,
-        mission.tiles,
-        mission.tilemap,
-        mission.tw,
-        x0,
-        y0,
-        x0 + p->dx,
-        0,
-        x1 - x0 + 1,
-        y1 - y0 + 1
-    );
     gfx_clip(x0 + p->dx, y0 + p->dy, x1 + p->dx, y1 + p->dy);
     /* the features are in order of z, and a feature's y on screen is z less at
      * most 127 (half the greatest height): find the first that can reach */
@@ -1267,23 +1255,31 @@ static void bg_render_piece(const Piece* p, int x0, int y0, int x1, int y1) {
  * as the rings hold and the map has, and has the composite and the screens
  * take those cells from it */
 static void bg_render(int x0, int y0, int x1, int y1) {
-    int i;
+    int i, pass;
     x0 &= ~15;
     x1 |= 15;
     if (x0 < 0)
         x0 = 0;
     if (x1 > mapw - 1)
         x1 = mapw - 1;
-    gfx_stride = RING_STRIDE;
     clipped = 0; /* bg_render_piece() sets clips of its own */
-    for (i = 0; i < npieces; i++) {
-        const Piece* p = &pieces[i];
-        int ax = x0 > p->x0 ? x0 : p->x0, bx = x1 < p->x1 ? x1 : p->x1;
-        int ay = y0 > p->y0 ? y0 : p->y0, by = y1 < p->y1 ? y1 : p->y1;
-        if (ax <= bx && ay <= by)
-            bg_render_piece(p, ax, ay, bx, by);
+    /* every piece's terrain, drawn together, then the rest piece by piece:
+     * the pieces never meet */
+    for (pass = 0; pass < 2; pass++) {
+        for (i = 0; i < npieces; i++) {
+            const Piece* p = &pieces[i];
+            int ax = x0 > p->x0 ? x0 : p->x0, bx = x1 < p->x1 ? x1 : p->x1;
+            int ay = y0 > p->y0 ? y0 : p->y0, by = y1 < p->y1 ? y1 : p->y1;
+            if (ax > bx || ay > by)
+                continue;
+            if (pass)
+                bg_render_piece(p, ax, ay, bx, by);
+            else
+                gfx_terrain(bg, mission.tilemap, mission.tw, ax, ay, ax + p->dx, ay + p->dy, bx - ax + 1, by - ay + 1);
+        }
+        if (!pass)
+            gfx_terrain_flush(bg);
     }
-    gfx_stride = LINE_BYTES;
     mark_in(dirty, x0, y0, x1, y1);
 }
 
@@ -1349,13 +1345,6 @@ static void bg_update(void) {
     feat_dirty_x1 = -1;
 }
 
-/* Copies a cell row of n groups from s to d, both in a ring */
-static void copy_groups(uint32_t* d, const uint32_t* s, int n) {
-    int y;
-    for (y = 0; y < 16; y++, d += RING_STRIDE / 4, s += RING_STRIDE / 4)
-        copy_run(d, s, n);
-}
-
 /* Whether a row of 32 cells has none marked, looked at four cells at a time */
 _Static_assert(RING_G == 32 && VIEW_COLS == 32, "row_clear() looks at rows of 32 cells");
 static int row_clear(const uint8_t* m) {
@@ -1366,6 +1355,7 @@ static int row_clear(const uint8_t* m) {
 /* Readies the composite: the background in the cells to draw again */
 static void comp_restore(void) {
     int r;
+    gfx_batch(comp, bg);
     for (r = 0; r < CELL_ROWS; r++) {
         uint32_t m = dirty[r];
         int c = 0;
@@ -1375,14 +1365,11 @@ static void comp_restore(void) {
                 c++;
             for (; m & 1; m >>= 1)
                 n++;
-            copy_groups(
-                (uint32_t*)(comp + r * 16 * RING_STRIDE + c * 8),
-                (const uint32_t*)(bg + r * 16 * RING_STRIDE + c * 8),
-                n
-            );
+            gfx_batch_add(c * 16, r * 16, c * 16, r * 16, n * 16, 16);
             c += n;
         }
     }
+    gfx_batch_end();
 }
 
 /* Keeps the cells of the composite that changed this frame, for the
@@ -1408,31 +1395,31 @@ static void view_row(uint32_t* d, const uint8_t* row, int c, int n) {
 }
 
 /* Copies view rows y0..y1, screen groups k0..k1, from the composite to the
- * screen: a row's groups at most in two runs, where they wrap */
-static void copy_view(uint8_t* scr, int y0, int y1, int k0, int k1) {
-    int y, c = ring_mod((camx >> 4) + k0, RING_G), n = k1 - k0 + 1;
+ * screen comp_to_screen() batches for: in up to four blits, where the ring
+ * wraps across and down */
+static void copy_view(int y0, int y1, int k0, int k1) {
+    int c = ring_mod((camx >> 4) + k0, RING_G), n = k1 - k0 + 1;
     int first = RING_G - c < n ? RING_G - c : n, rest = n - first;
-    uint32_t* d = (uint32_t*)(scr + (VIEW_Y + y0) * LINE_BYTES + VIEW_X / 2 + k0 * 8);
-    const uint32_t* row = (const uint32_t*)(comp + ring_mod(camy + y0, RING_H) * RING_STRIDE);
-    const uint32_t* end = (const uint32_t*)(comp + RING_H * RING_STRIDE);
-    for (y = y0; y <= y1; y++) {
-        uint32_t* e = copy_run(d, row + c * 2, first);
+    int rr = ring_mod(camy + y0, RING_H), h = y1 - y0 + 1, top = RING_H - rr < h ? RING_H - rr : h;
+    int x = VIEW_X + k0 * 16, y = VIEW_Y + y0;
+    gfx_batch_add(x, y, c * 16, rr, first * 16, top);
+    if (rest)
+        gfx_batch_add(x + first * 16, y, 0, rr, rest * 16, top);
+    if (h > top) {
+        gfx_batch_add(x, y + top, c * 16, 0, first * 16, h - top);
         if (rest)
-            copy_run(e, row, rest);
-        d += LINE_BYTES / 4;
-        row += RING_STRIDE / 4;
-        if (row == end)
-            row = (const uint32_t*)comp;
+            gfx_batch_add(x + first * 16, y + top, 0, 0, rest * 16, h - top);
     }
 }
 
 /* Copies to the screen what changed in the composite since it was last copied there */
 static void comp_to_screen(uint8_t* scr) {
     int r, k, g0 = camx >> 4, age = (int)(game_frames - S->last_frame);
+    gfx_batch(scr, comp);
     if (S->cam_x != camx || S->cam_y != camy || age < 1 || age > NMARKS) {
         S->cam_x = camx;
         S->cam_y = camy;
-        copy_view(scr, 0, VIEW_H - 1, 0, VIEW_COLS - 1);
+        copy_view(0, VIEW_H - 1, 0, VIEW_COLS - 1);
     } else {
         /* the battlefield's cells in view that a frame since marked: screen
          * group j shows the battlefield's group g0 + j, ring column cg + j */
@@ -1458,7 +1445,7 @@ static void comp_to_screen(uint8_t* scr) {
                 j0 = j;
                 for (; v & 1; v >>= 1)
                     j++;
-                copy_view(scr, y0, y1, j0, j - 1);
+                copy_view(y0, y1, j0, j - 1);
             }
         }
         /* and the cells this screen's own pointer covered */
@@ -1471,11 +1458,12 @@ static void comp_to_screen(uint8_t* scr) {
                     continue;
                 while (n + 1 < VIEW_COLS && S->extra[r][n + 1])
                     n++;
-                copy_view(scr, r * 16, r * 16 + 15, k, n);
+                copy_view(r * 16, r * 16 + 15, k, n);
                 k = n;
             }
         }
     }
+    gfx_batch_end();
     memset(S->extra, 0, sizeof S->extra);
     S->last_frame = game_frames;
 }
@@ -1776,21 +1764,37 @@ static int draw_minimap(uint8_t* scr) {
             continue;
         for (y0 = y; y < oy + mission.mh && mini_redraw[y]; y++)
             mini_row[y] = mini_serial + 1;
-        gfx_image(scr, mini + (y0 - oy) * groups * 4, ox, y0, groups, y - y0);
+        gfx_copy(scr, ox, y0, (uint8_t*)mini, 0, y0 - oy, groups * 16, y - y0);
     }
     gfx_clip(ox, oy, ox + mission.mw - 1, oy + mission.mh - 1);
-    for (i = 0; i < unit_hi; i++) {
-        uint32_t d = mini_dot[i];
-        int x = (int)(d & 0x3FF), c = (int)(d >> 20 & 15);
-        if (!d)
-            continue;
-        y = (int)(d >> 10 & 0x3FF);
-        if (y < 128 && mini_redraw[y]) {
-            gfx_pixel(scr, x, y, c);
-            gfx_pixel(scr, x + 1, y, c);
+    {
+        /* the units' dots on the rows drawn again, as one list in the order
+         * they were drawn one by one */
+        static gfx_point pts[MAX_UNITS * 3];
+        static uint8_t cols[MAX_UNITS * 3];
+        int n = 0;
+        for (i = 0; i < unit_hi; i++) {
+            uint32_t d = mini_dot[i];
+            int x = (int)(d & 0x3FF);
+            uint8_t c = (uint8_t)(d >> 20 & 15);
+            if (!d)
+                continue;
+            y = (int)(d >> 10 & 0x3FF);
+            if (y < 128 && mini_redraw[y]) {
+                pts[n].x = (int16_t)x;
+                pts[n].y = (int16_t)y;
+                cols[n++] = c;
+                pts[n].x = (int16_t)(x + 1);
+                pts[n].y = (int16_t)y;
+                cols[n++] = c;
+            }
+            if (d >> 24 & 1 && y + 1 < 128 && mini_redraw[y + 1]) {
+                pts[n].x = (int16_t)x;
+                pts[n].y = (int16_t)(y + 1);
+                cols[n++] = C_WHITE;
+            }
         }
-        if (d >> 24 & 1 && y + 1 < 128 && mini_redraw[y + 1])
-            gfx_pixel(scr, x, y + 1, C_WHITE);
+        gfx_points(scr, pts, cols, n);
     }
     for (y = oy; y < oy + mission.mh; y++) {
         if (!mini_redraw[y])
@@ -1839,14 +1843,18 @@ static void draw_selection(const Unit* u, int x, int y) {
         w = 0;
     FOR_PIECES(p, x - r, top, x + r, bot + 3) {
         int sx = x + p->dx, t0 = top + p->dy, b0 = bot + p->dy;
-        gfx_fill(comp, sx - r, t0, sx - r + l, t0, C_WHITE);
-        gfx_fill(comp, sx - r, t0, sx - r, t0 + l, C_WHITE);
-        gfx_fill(comp, sx + r - l, t0, sx + r, t0, C_WHITE);
-        gfx_fill(comp, sx + r, t0, sx + r, t0 + l, C_WHITE);
-        gfx_fill(comp, sx - r, b0, sx - r + l, b0, C_WHITE);
-        gfx_fill(comp, sx - r, b0 - l, sx - r, b0, C_WHITE);
-        gfx_fill(comp, sx + r - l, b0, sx + r, b0, C_WHITE);
-        gfx_fill(comp, sx + r, b0 - l, sx + r, b0, C_WHITE);
+        /* the corners' eight lines as two lists, which STDL draws in a
+         * call each */
+        gfx_span h[4] = {{(int16_t)(sx - r), (int16_t)t0, (int16_t)(l + 1)},
+                         {(int16_t)(sx + r - l), (int16_t)t0, (int16_t)(l + 1)},
+                         {(int16_t)(sx - r), (int16_t)b0, (int16_t)(l + 1)},
+                         {(int16_t)(sx + r - l), (int16_t)b0, (int16_t)(l + 1)}};
+        gfx_span v[4] = {{(int16_t)(sx - r), (int16_t)t0, (int16_t)(l + 1)},
+                         {(int16_t)(sx + r), (int16_t)t0, (int16_t)(l + 1)},
+                         {(int16_t)(sx - r), (int16_t)(b0 - l), (int16_t)(l + 1)},
+                         {(int16_t)(sx + r), (int16_t)(b0 - l), (int16_t)(l + 1)}};
+        gfx_hspans(comp, h, 4, C_WHITE);
+        gfx_vspans(comp, v, 4, C_WHITE);
         gfx_fill(comp, sx - r, b0 + 2, sx + r, b0 + 3, C_BLACK);
         gfx_fill(comp, sx - r, b0 + 2, sx - r + w, b0 + 3, w > r ? C_GREEN : (w > r / 2 ? C_YELLOW : C_RED));
     }
@@ -1999,7 +2007,6 @@ static void draw_battlefield(void) {
     comp_restore();
     stage_hz[5] += HZ200 - tt0;
     tt0 = HZ200;
-    gfx_stride = RING_STRIDE;
     clipped = 0;
     for (i = 0; i < n; i++)
         if (redraw[i])
@@ -2139,7 +2146,6 @@ static void draw_battlefield(void) {
         }
         mark(vx + 140, vy + 150, vx + 400, vy + 210);
     }
-    gfx_stride = LINE_BYTES;
     comp_marks();
 }
 
@@ -2236,26 +2242,35 @@ static void mini_to_screen(uint8_t* scr) {
     S->mini_serial = mini_serial;
 }
 
-/* Takes away last time's pointer outside the battlefield */
-static void erase_cursor(uint8_t* scr) {
+/* Takes away last time's pointer: the battlefield under it comes back from
+ * the composite with the view; box gets what it covered, for uncover() */
+static void erase_cursor(int* box) {
     int x0 = S->cur_x0, y0 = S->cur_y0, x1 = S->cur_x1, y1 = S->cur_y1;
+    int r0 = (y0 - VIEW_Y) >> 4, r1 = (y1 - VIEW_Y) >> 4, c0 = (x0 - VIEW_X) >> 4, c1 = (x1 - VIEW_X) >> 4, r, c;
+    box[0] = x0;
+    box[1] = y0;
+    box[2] = x1;
+    box[3] = y1;
     if (x1 < x0)
         return;
-    {
-        /* the battlefield under it comes back from the composite */
-        int r0 = (y0 - VIEW_Y) >> 4, r1 = (y1 - VIEW_Y) >> 4, c0 = (x0 - VIEW_X) >> 4,
-            c1 = (x1 - VIEW_X) >> 4, r, c;
-        for (r = r0 < 0 ? 0 : r0; r <= r1 && r < VIEW_ROWS; r++)
-            for (c = c0 < 0 ? 0 : c0; c <= c1 && c < VIEW_COLS; c++)
-                S->extra[r][c] = 1;
-    }
+    for (r = r0 < 0 ? 0 : r0; r <= r1 && r < VIEW_ROWS; r++)
+        for (c = c0 < 0 ? 0 : c0; c <= c1 && c < VIEW_COLS; c++)
+            S->extra[r][c] = 1;
+    S->cur_x1 = S->cur_x0 - 1;
+}
+
+/* The interface under last time's pointer, outside the battlefield, back from
+ * ui: copies for the batch from ui to scr */
+static void uncover(uint8_t* scr, const int* box) {
+    int x0 = box[0], y0 = box[1], x1 = box[2], y1 = box[3];
+    if (x1 < x0)
+        return;
     if (x0 < VIEW_X)
         gfx_copy_rect(scr, ui, x0, y0, x1 < VIEW_X - 1 ? x1 : VIEW_X - 1, y1);
     if (y0 < VIEW_Y)
         gfx_copy_rect(scr, ui, x0, y0, x1, VIEW_Y - 1);
     if (y1 >= VIEW_Y + VIEW_H)
         gfx_copy_rect(scr, ui, x0, VIEW_Y + VIEW_H, x1, y1);
-    S->cur_x1 = S->cur_x0 - 1;
 }
 
 uint32_t stage_hz[7];
@@ -2290,17 +2305,17 @@ void game_check_layers(void) {
         int i;
         memcpy(fresh, bg, (size_t)RING_STRIDE * RING_H);
         comp = fresh;
-        gfx_stride = RING_STRIDE;
+        gfx_target(fresh, RING_G * 16, RING_H);
         clipped = 0;
         for (i = 0; i < ndraw; i++) {
             const Drawn* d = &drawn[drawlist[i] & 0xFFFF];
             if (d->spr)
                 draw_unit(d);
         }
-        gfx_stride = LINE_BYTES;
         clipped = 0;
         comp = kept;
         bad_comp = ring_diff(comp, fresh, trans, &first_c);
+        gfx_untarget(fresh);
         tt_free(fresh);
     }
     for (y = 0; y < VIEW_H; y++) {
@@ -2345,7 +2360,7 @@ void game_check_layers(void) {
 static void draw_frame(void) {
     uint8_t* scr = tt_back;
     uint32_t t = HZ200, t2, k;
-    int i;
+    int i, box[4];
     {
         S = &screens[0];
         for (i = 0; i < NSCREENS; i++)
@@ -2360,7 +2375,7 @@ static void draw_frame(void) {
         memset(S->bar_serial, 0xFF, sizeof S->bar_serial);
         S->cur_x1 = S->cur_x0 - 1;
     }
-    erase_cursor(scr);
+    erase_cursor(box);
     bg_update();
     t2 = HZ200;
     stage_hz[0] += t2 - t;
@@ -2404,6 +2419,10 @@ static void draw_frame(void) {
         }
     }
     gfx_clip_full();
+    /* the parts of ui that changed since this screen had them, and what the
+     * pointer covered, as one list */
+    gfx_batch(scr, ui);
+    uncover(scr, box);
     if (S->mini_serial != mini_serial)
         mini_to_screen(scr);
     if (S->side_serial != side_serial) {
@@ -2415,6 +2434,7 @@ static void draw_frame(void) {
             S->bar_serial[i] = bar_serial[i];
             gfx_copy_rect(scr, ui, bar_box[i].x0, bar_box[i].y0, bar_box[i].x1, bar_box[i].y1);
         }
+    gfx_batch_end();
     t2 = HZ200;
     stage_hz[4] += t2 - t;
     t = t2;
@@ -2616,11 +2636,19 @@ static int mission_start(int difficulty) {
         ui = tt_alloc_any(SCREEN_BYTES);
         mini = tt_alloc_any(128 / 16 * 8 * 128);
         keep = tt_alloc_any(KEEP_SIDE + 2 * KEEP_BAR);
+        if (bg && comp && ui) {
+            gfx_target(bg, RING_G * 16, RING_H);
+            gfx_target(comp, RING_G * 16, RING_H);
+            gfx_target(ui, SCREEN_W, SCREEN_H);
+        }
     }
     if (!bg || !comp || !ui || !mini || !keep) {
         run_error = "needs more free RAM for the battlefield";
         return 0;
     }
+    /* the minimap's rows as wide as this map's */
+    gfx_target((uint8_t*)mini, mission.mw, mission.mh);
+    gfx_tileset(mission.tiles, mission.ntiles);
     if (!load_world(mission.world) || !load_panel(mission.world, mission.side, ui)) {
         run_error = data_error();
         return 0;

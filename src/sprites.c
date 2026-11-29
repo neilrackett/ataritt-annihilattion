@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <mint/osbind.h>
 #include "sprites.h"
+#include "gfx.h"
 #include "sim.h"
 #include "tt.h"
 
@@ -84,6 +85,7 @@ void spr_close(void) {
     if (fh >= 0)
         (void)Fclose((short)fh);
     fh = -1;
+    gfx_forget_sprites();
     tt_free(arena);
     tt_free(spr_index);
     arena = 0;
@@ -158,6 +160,9 @@ static int evict(void) {
         }
     if (best < 0)
         return 0;
+    /* what STDL made of the sprites for tints is made again, as another may
+     * come where this was */
+    gfx_forget_sprites();
     if (is_pic) {
         arena_free(pic[best]);
         pic[best] = 0;

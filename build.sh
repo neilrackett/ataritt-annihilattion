@@ -13,8 +13,9 @@
 #      Its size and SHA-256 are checked first; nothing in it runs.
 #   2. Converts the demo's data for the TT (tools/convert.py), if the
 #      converter or the data is newer than the output.
-#   3. Compiles ANNIHILA.TOS with the gcc 13 mintelf cross compiler through stcmd
-#      (atarist-toolkit-docker); set CROSS=direct to call
+#   3. Compiles ANNIHILA.TOS, and STDL (extern/stdl, a submodule, fetched
+#      first if this clone lacks it), with the gcc 13 mintelf cross compiler
+#      through stcmd (atarist-toolkit-docker); set CROSS=direct to call
 #      m68k-atari-mintelf-gcc from the PATH instead.
 #
 # Stops at the first step that fails. Needs python3 with numpy and Pillow.
@@ -46,6 +47,9 @@ if [ ! -f "$OUT/DATA/MISS3.DAT" ] || [ -n "$(find "$HERE/tools" -name '*.py' -ne
 fi
 
 cd "$HERE"
+if [ ! -f extern/stdl/include/stdl/stdl.h ] || [ ! -f extern/stdl/lib/xpad/src/xpad.c ]; then
+  git submodule update --init --recursive
+fi
 if [ "${CROSS:-stcmd}" = direct ]; then
   make
 else

@@ -26,8 +26,11 @@ rules and the lessons that the docs don't: read the docs for what things are.
   `tmp/` (`tmp/ta-demo`, `tmp/runs`, `tmp/tos`). Nothing points at other
   checkouts on Neil's computer.
 - **The TT comes first**, in code and docs. The Falcon is an experiment and a
-  base for later. There is **one binary** for both: `src/tt.c` handles their
-  differences at run time.
+  base for later. There is **one binary** for both: STDL and `src/tt.c`
+  handle their differences at run time.
+- **STDL runs the machine** (`extern/stdl`, a submodule): the screen, the
+  pages, the keyboard and mouse, sound, and the drawing but the units'
+  sprites. Change STDL itself in the submodule, by its own `AGENTS.md`.
 - **Headers**: code, scripts and workflows start with
   `Copyright (C) 2026 Neil Rackett` and
   `SPDX-License-Identifier: GPL-3.0-or-later`. Markdown files have no header.
@@ -49,8 +52,11 @@ STCMD_NO_TTY=1 stcmd make        # compile dist/ANNIHILA.TOS only (agents, CI)
 ```
 
 gcc 13 `m68k-atari-mintelf` with mintlib, through `stcmd`
-([atarist-toolkit-docker](https://github.com/neilrackett/atarist-toolkit-docker)).
-Keep the build free of warnings. The converter needs `python3` with numpy and
+([atarist-toolkit-docker](https://github.com/neilrackett/atarist-toolkit-docker)),
+and STDL built by the same compiler (`extern/stdl`: `git submodule update
+--init --recursive`, which `build.sh` does when it is missing; `make` builds
+its `libstdl-elf.a`). Keep the build free of warnings, STDL's included. The
+converter needs `python3` with numpy and
 Pillow. `build.sh` converts again whenever a `tools/*.py` is newer than
 `dist/DATA/MISS3.DAT`; conversion takes about a minute.
 
@@ -130,11 +136,52 @@ stage's share; `fps1`, `fps3`, `scroll` and `battle` are the ones to watch.
 - **Per-call costs add up.** A function call, a modulo or a division per
   row or per group cost more than the work. Step pointers instead, and wrap
   ring columns with `& (RING_G - 1)`.
-- **Back to user mode with `SuperToUser()`, not `Super()`.** `tt_init()`
-  calls `Super(0L)` and `tt_exit()` returns at another stack depth. TOS's
-  and EmuTOS's `Super(ssp)` puts the user stack back where `Super(0L)` left
-  it, so the return address was lost: EmuTOS's Falcon panicked on every
-  quit. mintlib's `SuperToUser()` keeps the stack pointer across the trap.
+- **Supervisor mode is STDL's.** `STDL_Init()` enters it and `STDL_Quit()`
+  leaves it at whatever stack depth it is called from, so the game calls no
+  `Super()` of its own (one would drop to user mode, and the low memory it
+  reads would bus-error). Leaving it with `Super(ssp)` at another depth than
+  the `Super(0L)` once lost the return address: EmuTOS's Falcon panicked on
+  every quit.
+
+## STDL: lessons
+
+The game ran without a library before STDL took the machine over, and the
+change was held to drawing the same pixels in no more time.
+
+- **Check drawing with scripts that run `fast` from their start**, such as
+  `battle` with `fast` after its `mission` line: the units and the
+  screenshots must not change. A script that plays in real time first
+  differs by a tick wherever a frame's length does, and STDL's
+  triple-buffered flip waits for the display when a frame is quicker than
+  it.
+- **On a 68030 a call costs its set-up, not its pixels.** Each library call
+  refills a 256-byte instruction cache, so STDL's general paths paid 1,500
+  to 3,000 cycles for a 16-row copy or a 1-pixel fill, and one call a copy
+  made the drawing 45% slower than the engine's own loops had been.
+  Batching fixed it: the restore and the view copies go to `STDL_BlitRects`
+  as lists (`gfx_batch()`, `gfx_batch_add()`), the selection brackets to
+  span lists, thin fills to `STDL_HLine` and `STDL_VLine`, fills up to four
+  rows to `STDL_HSpans`, and the minimap's dots to `STDL_PointsC`. Profile
+  with the functions compared `noinline`.
+- **The same pixels, not just the same scene.** STDL's own line takes the
+  diagonal step on a tie, so `gfx_line` walks the engine's Bresenham and
+  draws its points with `STDL_Points`. The terrain is `STDL_BlitRects` lists
+  from surfaces over the mission's tiles, 128 tiles a surface, as STDL takes
+  surfaces of at most 4096 rows (a taller one is refused, and drew nothing).
+- **Text and tints.** `gfx_set_font()` makes the font an `STDL_FontEx`: each
+  glyph in a 16-pixel cell a pixel left of the pen and a pixel above the
+  text, its outline the outline layer in colour 0, the space blank, as the
+  game never drew it. A tinted or half-built unit's sprite is made an
+  `STDL_Sprite` the first time (a cache of 16) and drawn by
+  `STDL_BlitSpriteShape` through a transparent checker (`0xA5A5`), the
+  nanolathe frame split from the sprite by the clip. The units' sprites
+  themselves stay the engine's own routine: STDL's unshifted sprites take
+  the 68000's shift chain.
+- **Each buffer has two surfaces** (`gfx_target()`): one clipped as
+  `gfx_clip()` says, one whole for copies, so copies and drawing on the same
+  buffer never change each other's clip.
+- **STDL is built by gcc 13 too** (`libstdl-elf.a`), for the 68030, as the
+  game is.
 
 ## The converter: rules
 

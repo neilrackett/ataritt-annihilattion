@@ -29,8 +29,8 @@ art go to `build/previews` for checking.
 
 | Path | What it holds |
 | --- | --- |
-| `src/tt.c`, `src/tt.h` | the machine: video, the triple-buffered screens, the IKBD mouse, keys, DMA sound, memory, and the Falcon's differences |
-| `src/gfx.c`, `src/gfx.h` | drawing on 4-plane screens: terrain tiles, masked sprites, the nanolathe frame, lines, text |
+| `src/tt.c`, `src/tt.h` | the machine through STDL (`extern/stdl`): its 640x480 screen and three pages, the keyboard and mouse as its events, DMA sound, memory, and the CPU check |
+| `src/gfx.c`, `src/gfx.h` | drawing through STDL's surfaces over each buffer: fills, lines, copies, the terrain, text and tints, and the units' masked sprites with the engine's own routine |
 | `src/data.c`, `src/data.h` | loading the converted data; its layouts match `tools/convert.py` |
 | `src/sim.c`, `src/sim.h` | the battle: units, orders, paths, weapons, building, metal and energy, scripts, the computer player, objectives |
 | `src/game.c`, `src/game.h` | a mission on screen: the background and composite buffers, the explored map, the panels, the mouse and keys |

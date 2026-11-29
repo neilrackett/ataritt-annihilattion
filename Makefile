@@ -14,16 +14,25 @@ SRC := src/main.c src/game.c src/sim.c src/gfx.c src/data.c src/tt.c src/snd.c
 HDR := $(wildcard src/*.h)
 OBJ := $(SRC:src/%.c=build/%.o)
 
-dist/ANNIHILA.TOS: $(OBJ)
+# STDL (extern/stdl, a submodule) runs the machine: its archive built by
+# the same gcc 13, for the 68030, as the game is
+STDL := extern/stdl
+STDL_LIB := $(STDL)/libstdl-elf.a
+
+dist/ANNIHILA.TOS: $(OBJ) $(STDL_LIB)
 	mkdir -p dist
-	$(CC) $(CFLAGS) -o $@ $(OBJ)
+	$(CC) $(CFLAGS) -o $@ $(OBJ) $(STDL_LIB)
 
 build/%.o: src/%.c $(HDR) Makefile
 	mkdir -p build
-	$(CC) $(CFLAGS) -c -o $@ $<
+	$(CC) $(CFLAGS) -I$(STDL)/include -c -o $@ $<
+
+$(STDL_LIB): $(wildcard $(STDL)/src/*.c $(STDL)/src/*.h $(STDL)/include/stdl/*.h)
+	$(MAKE) -C $(STDL) libstdl-elf.a ELFFLAGS="-m68020-60 -mtune=68030"
 
 clean:
 	rm -rf build dist/ANNIHILA.TOS
+	$(MAKE) -C $(STDL) elfclean
 
 # In Hatari, run on the host rather than through stcmd: each builds first
 # with build.sh, which compiles through stcmd itself and brings dist up to date.

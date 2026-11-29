@@ -4,22 +4,18 @@
  */
 
 /*
- * Sound effects (see snd.h).
+ * Sound effects, played by STDL from ST-RAM, and the narration streamed
+ * through STDL's ring device (see snd.h).
  */
-#include "snd.h"
 #include <string.h>
+#include <stdl/stdl.h>
+#include "snd.h"
 #include "data.h"
 #include "tt.h"
-
-/* A stream plays at 12517 Hz through a ring in ST-RAM of two halves: while
- * DMA sound plays one, the other is filled with what comes next. Sample
- * stream_next goes into half (stream_next / HALF) & 1. */
-#define HALF 32768L
 
 int snd_enabled = 1;
 static int cur_prio;
 static uint32_t last_start;
-static int8_t* ring;
 static const int8_t* stream;
 static int32_t stream_len, stream_next;
 
@@ -36,53 +32,55 @@ void snd_play(int id, int prio) {
     tt_sound_play(sounds.data + sounds.ofs[id], (int32_t)sounds.len[id], sounds.rate[id]);
 }
 
-/* Fills the next half of the ring with what comes next, or silence */
-static void fill_half(void) {
-    int8_t* d = ring + ((stream_next / HALF) & 1) * HALF;
+/* The narration, at 12517 Hz: STDL's ring device plays it, and the pump
+ * calls stream_fill() for each half of its ring while the briefing's loop
+ * flips */
+static int stream_open;
+
+static void stream_fill(void* userdata, uint8_t* out, int len) {
     int32_t n = stream_len - stream_next;
+    (void)userdata;
     if (n < 0)
         n = 0;
-    if (n > HALF)
-        n = HALF;
-    memcpy(d, stream + stream_next, (size_t)n);
-    memset(d + n, 0, (size_t)(HALF - n));
-    stream_next += HALF;
+    if (n > len)
+        n = len;
+    memcpy(out, stream + stream_next, (size_t)n);
+    memset(out + n, 0, (size_t)(len - n));
+    stream_next += len;
 }
 
 void snd_stream(const int8_t* data, int32_t len) {
+    STDL_AudioSpec want;
     snd_stop();
-    if (!snd_enabled || !(ring = tt_alloc_st(2 * HALF)))
+    if (!snd_enabled)
         return;
+    memset(&want, 0, sizeof want);
+    want.freq = 12517;
+    want.format = STDL_AUDIO_S8;
+    want.channels = 1;
+    want.callback = stream_fill;
     stream = data;
     stream_len = len;
     stream_next = 0;
-    fill_half();
-    fill_half();
+    if (STDL_OpenAudio(&want, 0) < 0)
+        return;
+    stream_open = 1;
     cur_prio = 9;
-    tt_sound_loop(ring, 2 * HALF, 1);
+    STDL_PauseAudio(0);
 }
 
 void snd_stream_update(void) {
-    int playing;
-    if (!ring)
-        return;
-    playing = tt_sound_pos() >= ring + HALF;
-    if (playing == ((stream_next / HALF) & 1))
-        return;
-    /* the half playing holds what comes before stream_next: silence once
-     * that is past the end */
-    if (stream_next - HALF >= stream_len) {
+    /* the ring, two halves of 4096 bytes at most, has played it all once
+     * that much silence has gone in after it */
+    if (stream_open && stream_next - 2 * 4096 >= stream_len)
         snd_stop();
-        return;
-    }
-    fill_half();
 }
 
 void snd_stop(void) {
+    if (stream_open) {
+        STDL_CloseAudio();
+        stream_open = 0;
+    }
     tt_sound_stop();
     cur_prio = 0;
-    if (ring) {
-        tt_free(ring);
-        ring = 0;
-    }
 }

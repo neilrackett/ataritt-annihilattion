@@ -10,6 +10,10 @@ repository: you download it, and `build.sh` does the rest.
   for `stcmd`: this fork carries the gcc 13 `m68k-atari-mintelf` cross
   compiler the game is built with. `CROSS=direct ./build.sh` calls
   `m68k-atari-mintelf-gcc` from the PATH instead.
+- [STDL](https://github.com/neilrackett/atarist-stdl), the planar library
+  for the Atari ST family, which runs the machine for the game: a submodule
+  in `extern/stdl`. Clone with `--recursive`, or `build.sh` fetches it
+  (`git submodule update --init --recursive`).
 - `python3` with numpy and Pillow, for the converter.
 - [Hatari](https://www.hatari-emu.org), only to play or test it on the
   computer you build on.
@@ -41,8 +45,9 @@ game data is read out of the installer.
    minute) into `dist/DATA`, with pictures of the converted art in
    `build/previews`. It is converted again whenever the converter changes.
 3. `ANNIHILA.TOS` is compiled (`Makefile`, `src/`) through `stcmd` into
-   `dist`, beside `DATA`, its objects in `build`. `dist` then holds only
-   what the TT needs.
+   `dist`, beside `DATA`, its objects in `build`, with STDL's archive built
+   by the same compiler for the 68030 (`extern/stdl/libstdl-elf.a`). `dist`
+   then holds only what the TT needs.
 
 `dist` and `tmp/` are ignored by Git: they hold the demo's data, which is
 Cavedog's.
@@ -55,6 +60,24 @@ Each push to `main` also builds `ANNIHILA.TOS` on GitHub and puts it on the
 [latest release](https://github.com/neilrackett/ataritt-annihilattion/releases/tag/latest)
 (`.github/workflows/release.yml`). That is the program alone: the data it
 plays is still converted on your own computer.
+
+## STDL
+
+STDL runs the machine: it sets the 640x480 screen in 16 colours on a TT or a
+Falcon, flips its three pages, reads the keyboard and the mouse, and plays
+the sound. Its fills, spans, points and copies draw the interface and the
+terrain and move the battlefield to the screen, its proportional fonts the
+text, and its sprite shapes the tints and the nanolathe frames. The units'
+sprites are the engine's own routine, which on a 68030 STDL's sprites, made
+for the 68000, would not beat. `src/tt.c` is the game's side of it
+(`tt.h`), and `src/gfx.c` draws through STDL's surfaces over each buffer.
+
+The engine ran without STDL before this: on every test script that runs
+`fast` from its start, the two left every unit in the same place and took the
+same screenshots, byte for byte, in Hatari's TT and Falcon, and with STDL
+the drawing takes no longer, and up to a third less where there is much
+text. The narration and the effects play as before. This version has not
+yet run on a real TT.
 
 ## Or in a browser
 
@@ -77,8 +100,8 @@ skipping that when either is missing. Each push to `main` that changes
 
 | Command | What it does |
 | --- | --- |
-| `stcmd make` | compiles `dist/ANNIHILA.TOS` only |
-| `stcmd make clean` | removes `build` and `dist/ANNIHILA.TOS` |
+| `stcmd make` | compiles `dist/ANNIHILA.TOS`, and STDL's archive when it is out of date |
+| `stcmd make clean` | removes `build`, `dist/ANNIHILA.TOS` and STDL's archive |
 | `make play` | builds with `build.sh`, then plays it in a Hatari window as the TT |
 | `make test TEST=tests/win2.txt` | builds, then runs one test script headless ([testing](testing.md)) |
 

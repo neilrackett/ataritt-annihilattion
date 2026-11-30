@@ -154,6 +154,8 @@ int tt_init(void) {
     int i;
     long video = cookie(C__VDO) >> 16;
     const char* why = missing(video);
+    /* TOS's key repeat, in 50ths of a second, before STDL takes the keyboard */
+    long rate = Kbrate(-1, -1);
     if (why) {
         tt_sorry(why);
         return 0;
@@ -165,6 +167,9 @@ int tt_init(void) {
         tt_sorry(STDL_GetError());
         return 0;
     }
+    /* keys with their characters, and repeated while held, as TOS's were */
+    STDL_EnableUNICODE(1);
+    STDL_EnableKeyRepeat((int)(rate >> 8 & 0xFF) * 20, (int)(rate & 0xFF) * 20);
     __asm__ __volatile__("movec %%cacr,%0" : "=d"(old_cacr));
     cacr_set = 1;
     /* the caches on, with burst fill on a TT, whose memory does it */
